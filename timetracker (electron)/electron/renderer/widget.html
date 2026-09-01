@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: rgba(17, 17, 17, 0.92);
+            color: #fff;
+            border-radius: 14px;
+            overflow: hidden;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(20px);
+        }
+
+        .widget {
+            padding: 10px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .header {
+            -webkit-app-region: drag;
+            font-size: 13px;
+            opacity: 0.9;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .timer {
+            font-size: 22px;
+            font-weight: 600;
+            letter-spacing: 1px;
+        }
+
+        button {
+            background: none;
+            border: none;
+            color: #ff5f57;
+            cursor: pointer;
+            font-size: 18px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="widget">
+        <div class="header">
+            <span id="task-name">No task</span>
+            <button id="stop-btn">⏹</button>
+        </div>
+        <div class="timer" id="timer">00:00:00</div>
+    </div>
+
+    <script>
+        const { ipcRenderer } = require('electron');
+
+        let elapsed = 0;
+        let timerInterval = null;
+
+        function updateTimer() {
+            elapsed++;
+            const h = String(Math.floor(elapsed / 3600)).padStart(2, '0');
+            const m = String(Math.floor((elapsed % 3600) / 60)).padStart(2, '0');
+            const s = String(elapsed % 60).padStart(2, '0');
+            document.getElementById('timer').textContent = `${h}:${m}:${s}`;
+        }
+
+        ipcRenderer.on('widget:update', (e, data) => {
+            if (data.task) document.getElementById('task-name').textContent = data.task;
+            if (data.isRunning !== undefined) {
+                if (data.isRunning && !timerInterval) {
+                    timerInterval = setInterval(updateTimer, 1000);
+                } else if (!data.isRunning && timerInterval) {
+                    clearInterval(timerInterval);
+                    timerInterval = null;
+                }
+            }
+        });
+
+        document.getElementById('stop-btn').addEventListener('click', () => {
+            ipcRenderer.send('tracking:stop');
+        });
+    </script>
+</body>
+
+</html>

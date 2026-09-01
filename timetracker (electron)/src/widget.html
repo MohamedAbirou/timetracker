@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: rgba(17, 17, 17, 0.94);
+            color: #fff;
+            border-radius: 14px;
+            overflow: hidden;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(20px);
+        }
+
+        .widget {
+            padding: 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .header {
+            -webkit-app-region: drag;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 12px;
+        }
+
+        .meta {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            min-width: 0;
+        }
+
+        .name {
+            font-size: 13px;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.96);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .status {
+            font-size: 11px;
+            letter-spacing: 0.02em;
+            color: rgba(255, 255, 255, 0.68);
+        }
+
+        .timer {
+            font-size: 28px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            line-height: 1;
+        }
+
+        .timer.paused {
+            color: #f4b740;
+        }
+
+        .timer.complete {
+            color: #39d98a;
+        }
+
+        .actions {
+            display: flex;
+            gap: 8px;
+            -webkit-app-region: no-drag;
+        }
+
+        .action-btn {
+            flex: 1;
+            border: none;
+            border-radius: 10px;
+            padding: 9px 12px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+            transition: opacity 0.2s ease, transform 0.2s ease, background 0.2s ease;
+        }
+
+        .action-btn:disabled {
+            cursor: not-allowed;
+            opacity: 0.45;
+            transform: none;
+        }
+
+        .action-btn:not(:disabled):active {
+            transform: translateY(1px);
+        }
+
+        .action-btn.secondary {
+            background: rgba(255, 255, 255, 0.14);
+            color: #fff;
+        }
+
+        .action-btn.secondary:not(:disabled):hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .action-btn.danger {
+            background: rgba(255, 95, 87, 0.18);
+            color: #ffb3ad;
+        }
+
+        .action-btn.danger:not(:disabled):hover {
+            background: rgba(255, 95, 87, 0.28);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="widget">
+        <div class="header">
+            <div class="meta">
+                <div class="name" id="user-name">Azora TimeTracker</div>
+                <div class="status" id="status-label">Not checked in</div>
+            </div>
+            <div class="timer" id="timer">00:00:00</div>
+        </div>
+        <div class="actions">
+            <button class="action-btn secondary" id="pause-btn" disabled>Pause</button>
+            <button class="action-btn danger" id="checkout-btn" disabled>Check Out</button>
+        </div>
+    </div>
+
+    <script>
+        const { ipcRenderer } = require('electron');
+
+        const state = {
+            user: null,
+            checkInTime: null,
+            checkOutTime: null,
+            isPaused: false,
+            pauseEvents: [],
+            totalPausedSeconds: 0,
+        };
+
+        let timerInterval = null;
+        let actionInFlight = false;
+
+        const elements = {
+            userName: document.getElementById('user-name'),
+            statusLabel: document.getElementById('status-label'),
+            timer: document.getElementById('timer'),
+            pauseButton: document.getElementById('pause-btn'),
+            checkoutButton: document.getElementById('checkout-btn'),
+        };
+
+        function calculateWorkedSeconds(data) {
+            if (!data.checkInTime) return 0;
+
+            const start = new Date(data.checkInTime).getTime();
+            const end = data.checkOutTime
+                ? new Date(data.checkOutTime).getTime()
+                : Date.now();
+
+            const grossSeconds = Math.max(0, Math.floor((end - start) / 1000));
+
+            let totalPaused = data.totalPausedSeconds || 0;
+            if (data.isPaused && Array.isArray(data.pauseEvents) && data.pauseEvents.length > 0) {
+                const lastEvent = data.pauseEvents[data.pauseEvents.length - 1];
+                if (lastEvent && !lastEvent.resumedAt) {
+                    const pauseStart = new Date(lastEvent.pausedAt).getTime();
+                    const ongoingPause = Math.floor((Date.now() - pauseStart) / 1000);
+                    totalPaused = (data.totalPausedSeconds || 0) + ongoingPause;
+                }
+            }
+
+            return Math.max(0, grossSeconds - totalPaused);
+        }
+
+        function formatDuration(seconds) {
+            const h = String(Math.floor(seconds / 3600)).padStart(2, '0');
+            const m = String(Math.floor((seconds % 3600) / 60)).padStart(2, '0');
+            const s = String(seconds % 60).padStart(2, '0');
+            return `${h}:${m}:${s}`;
+        }
+
+        function getStatusLabel() {
+            if (!state.user) return 'Signed out';
+            if (state.checkOutTime) return 'Checked out';
+            if (state.isPaused) return 'Paused';
+            if (state.checkInTime) return 'Tracking';
+            return 'Not checked in';
+        }
+
+        function syncTimerLoop() {
+            const shouldRun = Boolean(state.checkInTime && !state.checkOutTime);
+            if (shouldRun && !timerInterval) {
+                timerInterval = setInterval(render, 1000);
+            } else if (!shouldRun && timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+        }
+
+        function render() {
+            const workedSeconds = calculateWorkedSeconds(state);
+            const canAct = Boolean(state.user && state.checkInTime && !state.checkOutTime);
+
+            elements.userName.textContent = state.user?.fullName || 'Azora TimeTracker';
+            elements.statusLabel.textContent = getStatusLabel();
+            elements.timer.textContent = formatDuration(workedSeconds);
+            elements.timer.classList.toggle('paused', Boolean(state.isPaused && !state.checkOutTime));
+            elements.timer.classList.toggle('complete', Boolean(state.checkOutTime));
+            elements.pauseButton.textContent = state.isPaused ? 'Resume' : 'Pause';
+            elements.pauseButton.disabled = !canAct || actionInFlight;
+            elements.checkoutButton.disabled = !canAct || actionInFlight;
+
+            syncTimerLoop();
+        }
+
+        function applyState(nextState = {}) {
+            state.user = nextState.user || null;
+            state.checkInTime = nextState.checkInTime || null;
+            state.checkOutTime = nextState.checkOutTime || null;
+            state.isPaused = Boolean(nextState.isPaused);
+            state.pauseEvents = Array.isArray(nextState.pauseEvents) ? nextState.pauseEvents : [];
+            state.totalPausedSeconds = Number(nextState.totalPausedSeconds || 0);
+            render();
+        }
+
+        async function hydrateState(attempt = 0) {
+            try {
+                const appState = await ipcRenderer.invoke('app:state');
+                applyState(appState || {});
+            } catch (error) {
+                if (attempt < 5) {
+                    setTimeout(() => hydrateState(attempt + 1), 200);
+                }
+            }
+        }
+
+        async function invokeAttendanceAction(action) {
+            if (actionInFlight) return;
+
+            actionInFlight = true;
+            render();
+
+            try {
+                const channel = action === 'pause'
+                    ? (state.isPaused ? 'attendance:resume' : 'attendance:pause')
+                    : 'attendance:checkout';
+
+                await ipcRenderer.invoke(channel);
+                const appState = await ipcRenderer.invoke('app:state');
+                applyState(appState || {});
+            } finally {
+                actionInFlight = false;
+                render();
+            }
+        }
+
+        ipcRenderer.on('status:update', (_event, data) => {
+            applyState(data || {});
+        });
+
+        ipcRenderer.on('auth:error', () => {
+            applyState({
+                user: null,
+                checkInTime: null,
+                checkOutTime: null,
+                isPaused: false,
+                pauseEvents: [],
+                totalPausedSeconds: 0,
+            });
+        });
+
+        elements.pauseButton.addEventListener('click', () => {
+            void invokeAttendanceAction('pause');
+        });
+
+        elements.checkoutButton.addEventListener('click', () => {
+            void invokeAttendanceAction('checkout');
+        });
+
+        window.addEventListener('beforeunload', () => {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+        });
+
+        hydrateState();
+    </script>
+</body>
+
+</html>
