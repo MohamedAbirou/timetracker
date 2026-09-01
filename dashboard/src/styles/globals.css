@@ -1,0 +1,223 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap");
+@import "./tokens.css";
+/* vis-timeline base styles — must come before tailwind so the scoped overrides in TimelineTab win */
+@import "vis-timeline/styles/vis-timeline-graph2d.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: var(--color-surface-base);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-border-default);
+    border-radius: 999px;
+  }
+}
+
+/* ─── Tremor / Recharts dark-mode & tooltip overrides ─────────────────────── */
+
+/* 1. Axis tick text — Recharts hardcodes fill="#6B7280" so override it */
+[data-theme="dark"] .recharts-cartesian-axis-tick text,
+[data-theme="dark"] .recharts-polar-angle-axis-tick text,
+[data-theme="dark"] .recharts-polar-radius-axis-tick text {
+  fill: #94a3b8;
+}
+
+/* 2. Legend item text */
+[data-theme="dark"] .recharts-legend-item-text {
+  color: #94a3b8 !important;
+}
+
+/* 3. Recharts grid lines — white at 6% opacity */
+[data-theme="dark"] .recharts-cartesian-grid-horizontal line,
+[data-theme="dark"] .recharts-cartesian-grid-vertical line {
+  stroke: rgba(255, 255, 255, 0.06);
+}
+
+/* 4. Tooltip — themed card using our surface tokens.
+      Targeting the inner div Tremor renders inside recharts-tooltip-wrapper. */
+.recharts-tooltip-wrapper > div {
+  background-color: var(--color-surface-overlay) !important;
+  border: 1px solid var(--color-border-default) !important;
+  border-radius: var(--radius-sm) !important;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.12),
+    0 2px 8px rgba(0, 0, 0, 0.08) !important;
+  backdrop-filter: none !important;
+}
+
+[data-theme="dark"] .recharts-tooltip-wrapper > div {
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.5),
+    0 2px 8px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* Tooltip label & item text color */
+.recharts-tooltip-wrapper p,
+.recharts-tooltip-wrapper span,
+.recharts-tooltip-wrapper .tremor-ChartTooltip-frameText {
+  color: var(--color-text-secondary) !important;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────── */
+
+@layer components {
+  .card {
+    background: var(--color-surface-raised);
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+  }
+
+  .card-hover {
+    background: var(--color-surface-raised);
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+    transition: all 200ms ease;
+  }
+  .card-hover:hover {
+    border-color: rgba(99, 102, 241, 0.3);
+    box-shadow: var(--shadow-card), var(--shadow-glow-brand);
+    transform: translateY(-1px);
+  }
+
+  .activity-badge-high {
+    color: var(--color-signal-high);
+  }
+  .activity-badge-mid {
+    color: var(--color-signal-mid);
+  }
+  .activity-badge-low {
+    color: var(--color-signal-low);
+  }
+  .activity-badge-idle {
+    color: var(--color-signal-idle);
+  }
+}
+
+/* ─── Print / PDF export styles ───────────────────────────────────────────── */
+@media print {
+  /* Reset page margins for maximum content area */
+  @page {
+    size: A4 landscape;
+    margin: 12mm 10mm;
+  }
+
+  /* Force light background and dark text for print */
+  body,
+  html {
+    background: white !important;
+    color: #1a1a2e !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Hide sidebar & top nav — ALWAYS */
+  aside,
+  header,
+  nav,
+  [data-slot="sidebar"],
+  [data-slot="topnav"] {
+    display: none !important;
+  }
+
+  /* When .printing-report is on <body>, fine-tune the report page */
+  body.printing-report aside,
+  body.printing-report header,
+  body.printing-report nav {
+    display: none !important;
+  }
+
+  /* Remove fixed height / overflow constraints so content flows naturally */
+  .flex.h-screen.overflow-hidden,
+  .flex.flex-1.flex-col.overflow-hidden {
+    height: auto !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  /* Main content fills the page */
+  main {
+    overflow: visible !important;
+    height: auto !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  /* Cards should render with borders */
+  .card,
+  .card-hover {
+    box-shadow: none !important;
+    border: 1px solid #e2e8f0 !important;
+    background: white !important;
+    break-inside: avoid;
+  }
+
+  /* Tables should not break rows across pages */
+  table {
+    break-inside: auto;
+  }
+  tr {
+    break-inside: avoid;
+    break-after: auto;
+  }
+  thead {
+    display: table-header-group;
+  }
+
+  /* Hide interactive controls: search, export buttons, toggles */
+  body.printing-report button,
+  body.printing-report input[type="text"],
+  body.printing-report input[type="search"],
+  body.printing-report [role="combobox"],
+  body.printing-report .print\\:hidden {
+    display: none !important;
+  }
+
+  /* Allow visible for elements marked explicitly */
+  .print\\:block {
+    display: block !important;
+  }
+
+  /* Tremor chart containers: allow them visible */
+  .recharts-responsive-container {
+    break-inside: avoid;
+  }
+
+  /* Ensure all text is black for readability */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  p,
+  span,
+  td,
+  th,
+  li,
+  label {
+    color: #1a1a2e !important;
+  }
+
+  /* Muted text slightly lighter */
+  .text-text-muted,
+  .text-text-secondary {
+    color: #475569 !important;
+  }
+}

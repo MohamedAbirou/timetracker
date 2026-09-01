@@ -1,0 +1,463 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ──────────────────────────────────────────────────────────────
+// Enums
+// ──────────────────────────────────────────────────────────────
+
+enum InputType {
+  keyboard
+  mouse
+  both
+  none
+  system
+}
+
+enum AttendanceType {
+  clock_in
+  clock_out
+  break_start
+  break_end
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  MANAGER
+  MEMBER
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  TRIALING
+  INCOMPLETE
+}
+
+enum PlatformRole {
+  PLATFORM_ADMIN
+  CRM_MEMBER // CRM admins/hr/managers/team-leaders — access /admin but scoped to own org
+  SUBSCRIBER
+}
+
+// ──────────────────────────────────────────────────────────────
+// Core user model (standalone — no CRM dependency)
+// ──────────────────────────────────────────────────────────────
+
+model LocalUser {
+  id            Int          @id @default(autoincrement())
+  crmEmployeeId Int?         @unique // nullable — kept for migration compat
+  email         String       @unique
+  fullName      String
+  jobTitle      String?
+  accessLevel   String? // stores CRM accessLevel string for PLATFORM_ADMINs
+  platformRole  PlatformRole @default(SUBSCRIBER)
+  passwordHash  String?
+  emailVerified Boolean      @default(false)
+  avatarUrl     String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  tokens                  LocalToken[]
+  activities              TimeTrackerActivity[]
+  screenshots             TimeTrackerScreenshot[]
+  devices                 Device[]
+  attendanceLogs          AttendanceLog[]
+  memberships             Membership[]
+  invitationsSent         Invitation[]
+  apiKeysCreated          ApiKey[]
+  biometricRegistrations  BiometricRegistration[]
+  biometricEventsResolved BiometricEvent[]        @relation("biometricEventUser")
+  auditLogsAsTarget       AttendanceAuditLog[]    @relation("auditTarget")
+  auditLogsAsChanger      AttendanceAuditLog[]    @relation("auditChanger")
+  companies               UserCompany[] // legacy — kept for migration compat
+  passwordSetTokens       PasswordSetToken[]
+  authSessions            AuthSession[]
+  teamLeaderAssignments   TeamAssignment[]        @relation("TeamLeaderAssignments")
+  teamMemberAssignments   TeamAssignment[]        @relation("TeamMemberAssignments")
+
+  @@map("local_users")
+}
+
+// ──────────────────────────────────────────────────────────────
+// Organization & multi-tenancy
+// ──────────────────────────────────────────────────────────────
+
+model Organization {
+  id               String   @id @default(cuid())
+  name             String
+  logoUrl          String?
+  timezone         String   @default("Asia/Dubai")
+  stripeCustomerId String?  @unique
+  onboardingData   Json? // wizard answers: { teamSize, useCase, features[] }
+  crmCompanyId     Int?     @unique // links to CRM companies.id (null for pure SaaS subscribers)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  memberships            Membership[]
+  invitations            Invitation[]
+  apiKeys                ApiKey[]
+  subscription           Subscription?
+  activities             TimeTrackerActivity[]
+  screenshots            TimeTrackerScreenshot[]
+  devices                Device[]
+  attendanceLogs         AttendanceLog[]
+  biometricRegistrations BiometricRegistration[]
+  biometricEvents        BiometricEvent[]
+  teamAssignments        TeamAssignment[]
+
+  @@map("organizations")
+}
+
+// ──────────────────────────────────────────────────────────────
+// Team assignments (for team-leader scoped visibility in tracker)
+// Mirrors CRM teamLeaderAssignments per org context.
+// ──────────────────────────────────────────────────────────────
+
+model TeamAssignment {
+  id           Int    @id @default(autoincrement())
+  teamLeaderId Int
+  memberId     Int
+  orgId        String
+
+  teamLeader LocalUser    @relation("TeamLeaderAssignments", fields: [teamLeaderId], references: [id], onDelete: Cascade)
+  member     LocalUser    @relation("TeamMemberAssignments", fields: [memberId], references: [id], onDelete: Cascade)
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([teamLeaderId, memberId, orgId])
+  @@map("team_assignments")
+}
+
+model Membership {
+  id        String   @id @default(cuid())
+  userId    Int
+  orgId     String
+  role      OrgRole  @default(MEMBER)
+  jobTitle  String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  user LocalUser    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, orgId])
+  @@map("memberships")
+}
+
+model Invitation {
+  id              String           @id @default(cuid())
+  orgId           String
+  email           String
+  role            OrgRole          @default(MEMBER)
+  invitedByUserId Int
+  token           String           @unique @default(cuid())
+  status          InvitationStatus @default(PENDING)
+  expiresAt       DateTime
+  createdAt       DateTime         @default(now())
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  invitedBy LocalUser    @relation(fields: [invitedByUserId], references: [id], onDelete: Cascade)
+
+  @@map("invitations")
+}
+
+// ──────────────────────────────────────────────────────────────
+// API keys (external API access — /client/v1/)
+// ──────────────────────────────────────────────────────────────
+
+model ApiKey {
+  id              String    @id @default(cuid())
+  orgId           String
+  name            String
+  keyHash         String // SHA-256 hash of the raw key
+  hint            String // last 4 characters of the raw key
+  scopes          String[]
+  isActive        Boolean   @default(true)
+  lastUsedAt      DateTime?
+  createdByUserId Int
+  createdAt       DateTime  @default(now())
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdBy LocalUser    @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+
+  @@map("api_keys")
+}
+
+// ──────────────────────────────────────────────────────────────
+// Biometric integration
+// ──────────────────────────────────────────────────────────────
+
+model BiometricRegistration {
+  id                   String   @id @default(cuid())
+  userId               Int
+  orgId                String
+  provider             String // e.g. 'zkteco_terminals'
+  externalBiometricRef String
+  metadata             Json?
+  createdAt            DateTime @default(now())
+
+  user LocalUser    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, provider, externalBiometricRef])
+  @@map("biometric_registrations")
+}
+
+model BiometricEvent {
+  id                   String   @id @default(cuid())
+  orgId                String
+  provider             String
+  externalDeviceId     String
+  externalBiometricRef String
+  actionType           String
+  timestamp            DateTime
+  status               String // 'success' | 'unregistered_ref' | 'failed'
+  userId               Int? // resolved user (if biometric ref matched)
+  attendanceLogId      Int? // link to resulting attendance entry
+  rawPayload           Json?
+  createdAt            DateTime @default(now())
+
+  org           Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  resolvedUser  LocalUser?     @relation("biometricEventUser", fields: [userId], references: [id], onDelete: SetNull)
+  attendanceLog AttendanceLog? @relation(fields: [attendanceLogId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, timestamp])
+  @@map("biometric_events")
+}
+
+// ──────────────────────────────────────────────────────────────
+// Billing (Stripe)
+// ──────────────────────────────────────────────────────────────
+
+model Plan {
+  id                String   @id @default(cuid())
+  name              String // Starter, Pro, Enterprise
+  slug              String   @unique
+  stripePriceId     String?  @unique // null for free/starter plan
+  maxSeats          Int
+  pricePerSeatCents Int
+  features          Json     @default("{}")
+  isActive          Boolean  @default(true)
+  trialDays         Int      @default(14)
+  createdAt         DateTime @default(now())
+
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  orgId                String             @unique
+  planId               String
+  stripeSubscriptionId String?            @unique // null for free plan (no Stripe subscription)
+  status               SubscriptionStatus @default(TRIALING)
+  currentPeriodStart   DateTime
+  currentPeriodEnd     DateTime
+  seatCount            Int
+  cancelAtPeriodEnd    Boolean            @default(false)
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  plan Plan         @relation(fields: [planId], references: [id])
+
+  @@map("subscriptions")
+}
+
+// ──────────────────────────────────────────────────────────────
+// Password-set tokens (used in onboarding email flow)
+// ──────────────────────────────────────────────────────────────
+
+model PasswordSetToken {
+  id        String    @id @default(cuid())
+  token     String    @unique @default(cuid())
+  userId    Int
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user LocalUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_set_tokens")
+}
+
+model AuthSession {
+  id               String    @id @default(cuid())
+  userId           Int
+  refreshTokenHash String    @unique
+  clientType       String    @default("web")
+  deviceId         String?
+  deviceName       String?
+  userAgent        String?
+  ipAddress        String?
+  currentOrgId     String?
+  createdAt        DateTime  @default(now())
+  lastUsedAt       DateTime  @default(now())
+  expiresAt        DateTime
+  revokedAt        DateTime?
+
+  user LocalUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+// ──────────────────────────────────────────────────────────────
+// Auth tokens (session-based; will be phased out in favor of JWT)
+// ──────────────────────────────────────────────────────────────
+
+model LocalToken {
+  id         Int       @id @default(autoincrement())
+  token      String    @unique @default(cuid())
+  userId     Int
+  orgId      String? // which org the session is scoped to
+  user       LocalUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
+
+  @@map("local_tokens")
+}
+
+// ──────────────────────────────────────────────────────────────
+// Activity tracking
+// ──────────────────────────────────────────────────────────────
+
+model TimeTrackerActivity {
+  id              Int           @id @default(autoincrement())
+  userId          Int
+  orgId           String?
+  user            LocalUser     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org             Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  timestamp       DateTime
+  app             String?
+  windowTitle     String?
+  input           InputType?
+  activityPercent Int?
+  deviceId        String?
+  platform        String?
+  idempotencyKey  String?
+  createdAt       DateTime      @default(now())
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, timestamp])
+  @@index([orgId, timestamp])
+  @@map("time_tracker_activities")
+}
+
+model TimeTrackerScreenshot {
+  id            Int           @id @default(autoincrement())
+  userId        Int
+  orgId         String?
+  user          LocalUser     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org           Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  timestamp     DateTime
+  screenshotUrl String
+  displayId     String?
+  deviceId      String?
+  platform      String?
+  createdAt     DateTime      @default(now())
+
+  @@index([userId, timestamp])
+  @@index([orgId, timestamp])
+  @@map("time_tracker_screenshots")
+}
+
+model Device {
+  id        Int           @id @default(autoincrement())
+  userId    Int
+  orgId     String?
+  user      LocalUser     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org       Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  deviceId  String        @unique
+  hostname  String?
+  platform  String?
+  firstSeen DateTime      @default(now())
+  lastSeen  DateTime      @default(now())
+
+  @@map("devices")
+}
+
+model AttendanceLog {
+  id        Int            @id @default(autoincrement())
+  userId    Int
+  orgId     String?
+  user      LocalUser      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org       Organization?  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  type      AttendanceType
+  timestamp DateTime
+  note      String?
+  ip        String?
+  location  String?
+  createdAt DateTime       @default(now())
+
+  biometricEvents BiometricEvent[]
+
+  @@index([userId, timestamp])
+  @@index([orgId, timestamp])
+  @@map("attendance_logs")
+}
+
+/// Audit log for admin attendance corrections
+model AttendanceAuditLog {
+  id              Int       @id @default(autoincrement())
+  targetUserId    Int
+  targetUser      LocalUser @relation("auditTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  changedByUserId Int
+  changedByUser   LocalUser @relation("auditChanger", fields: [changedByUserId], references: [id], onDelete: Cascade)
+  date            String // YYYY-MM-DD
+  changeType      String // create | update_check_in | update_check_out | update_both | delete
+  oldCheckInTime  DateTime?
+  newCheckInTime  DateTime?
+  oldCheckOutTime DateTime?
+  newCheckOutTime DateTime?
+  reason          String?
+  createdAt       DateTime  @default(now())
+
+  @@index([targetUserId, date])
+  @@map("attendance_audit_logs")
+}
+
+// ──────────────────────────────────────────────────────────────
+// Legacy models — kept for migration backward compat
+// These will be dropped after data is fully migrated.
+// ──────────────────────────────────────────────────────────────
+
+model Company {
+  id           Int      @id @default(autoincrement())
+  crmCompanyId Int      @unique
+  name         String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  users UserCompany[]
+
+  @@map("companies")
+}
+
+model UserCompany {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  companyId Int
+  user      LocalUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+
+  @@unique([userId, companyId])
+  @@map("user_companies")
+}

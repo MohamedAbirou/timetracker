@@ -1,0 +1,123 @@
+/* ── Design tokens: light & dark themes ── */
+
+/* Light mode (default) */
+:root,
+[data-theme="light"] {
+  /* Brand */
+  --color-brand-primary: #6366f1;
+  --color-brand-secondary: #8b5cf6;
+  --color-brand-accent: #06b6d4;
+
+  /* Surfaces */
+  --color-surface-base: #f8fafc;
+  --color-surface-raised: #ffffff;
+  --color-surface-overlay: #f1f5f9;
+  --color-surface-hover: #e2e8f0;
+
+  /* Card specific */
+  --color-surface-card: #ffffff;
+
+  /* Borders */
+  --color-border-default: #e2e8f0;
+  --color-border-subtle: #f1f5f9;
+  --color-border-focus: var(--color-brand-primary);
+
+  /* Text */
+  --color-text-primary: #0f172a;
+  --color-text-secondary: #475569;
+  --color-text-muted: #94a3b8;
+  --color-text-inverse: #f8fafc;
+
+  /* Semantic signals */
+  --color-signal-high: #10b981;
+  --color-signal-mid: #f59e0b;
+  --color-signal-low: #ef4444;
+  --color-signal-idle: #94a3b8;
+  --color-signal-error: #ef4444;
+  --color-signal-success: #10b981;
+  --color-signal-warning: #f59e0b;
+
+  /* Category colors */
+  --color-cat-productivity: #22c55e;
+  --color-cat-communication: #3b82f6;
+  --color-cat-browsing: #f59e0b;
+  --color-cat-design: #a855f7;
+  --color-cat-documents: #06b6d4;
+  --color-cat-entertainment: #ef4444;
+  --color-cat-other: #6b7280;
+
+  /* Status */
+  --color-status-online: #10b981;
+  --color-status-paused: #f59e0b;
+  --color-status-offline: #94a3b8;
+
+  /* Typography */
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", monospace;
+
+  /* Spacing & Shape */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+
+  /* Shadows */
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-glow-brand: 0 0 20px rgba(99, 102, 241, 0.12);
+}
+
+/* Dark mode */
+[data-theme="dark"] {
+  /* Brand */
+  --color-brand-primary: #818cf8;
+  --color-brand-secondary: #a78bfa;
+  --color-brand-accent: #22d3ee;
+
+  /* Surfaces */
+  --color-surface-base: #0a0b0f;
+  --color-surface-raised: #111318;
+  --color-surface-overlay: #1a1d26;
+  --color-surface-hover: #1f2230;
+
+  /* Card specific */
+  --color-surface-card: #111318;
+
+  /* Borders */
+  --color-border-default: rgba(255, 255, 255, 0.07);
+  --color-border-subtle: rgba(255, 255, 255, 0.04);
+  --color-border-focus: var(--color-brand-primary);
+
+  /* Text */
+  --color-text-primary: #f1f5f9;
+  --color-text-secondary: #94a3b8;
+  --color-text-muted: #475569;
+  --color-text-inverse: #0a0b0f;
+
+  /* Semantic signals */
+  --color-signal-high: #34d399;
+  --color-signal-mid: #fbbf24;
+  --color-signal-low: #f87171;
+  --color-signal-idle: #475569;
+  --color-signal-error: #f87171;
+  --color-signal-success: #34d399;
+  --color-signal-warning: #fbbf24;
+
+  /* Category colors */
+  --color-cat-productivity: #4ade80;
+  --color-cat-communication: #60a5fa;
+  --color-cat-browsing: #fbbf24;
+  --color-cat-design: #c084fc;
+  --color-cat-documents: #22d3ee;
+  --color-cat-entertainment: #f87171;
+  --color-cat-other: #9ca3af;
+
+  /* Status */
+  --color-status-online: #34d399;
+  --color-status-paused: #fbbf24;
+  --color-status-offline: #475569;
+
+  /* Shadows */
+  --shadow-card:
+    0 1px 3px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --shadow-glow-brand: 0 0 20px rgba(129, 140, 248, 0.25);
+}
